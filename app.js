@@ -45,6 +45,9 @@
   const linkChips = (links) => (links || []).length
     ? `<div class="links">${links.map((l) => `<a class="link-chip" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}">🔗 ${esc(l.title)}</a>`).join('')}</div>` : '';
 
+  // Bridge provided by the Android app (null in a normal browser)
+  const NATIVE = window.GrowzaAndroid || null;
+
   // ================= State =================
   const KEY = 'growza:v1';
   const defaults = () => ({
@@ -70,6 +73,19 @@
   }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('⚠️ Gagal menyimpan data di browser ini'); }
+    syncNative();
+  }
+  function syncNative() {
+    if (!NATIVE || !S) return;
+    try {
+      const R = S.reminder;
+      NATIVE.syncState(JSON.stringify({
+        enabled: R.enabled, time: R.time, days: R.days, name: S.profile.name,
+        lastLog: S.logs.reduce((m, l) => (l.date > m ? l.date : m), ''),
+        streak: streak(),
+        due: deadlineItems().filter((i) => i.days <= 30).map((i) => ({ date: i.date, title: i.title })),
+      }));
+    } catch { /* ignore */ }
   }
   S = load();
 
@@ -268,13 +284,14 @@
 
   // ================= Navigation =================
   let currentView = 'dashboard';
+  const HASH = { dashboard: 'beranda', subjects: 'materi', calendar: 'kalender', journal: 'jurnal', settings: 'pengaturan' };
   function go(view) {
     currentView = view;
     $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    try { history.replaceState(null, '', '#' + view); } catch { /* ignore */ }
+    try { history.replaceState(null, '', '#' + HASH[view]); } catch { /* ignore */ }
   }
   $$('.nav-item').forEach((b) => b.addEventListener('click', () => go(b.dataset.view)));
 
@@ -428,7 +445,7 @@
               <div class="body"><div style="display:flex;justify-content:space-between;gap:8px"><span class="title">${esc(s.name)}</span><strong style="color:var(--primary)">${p}%</strong></div>
               <div style="margin-top:6px">${barHTML(p, p >= 100 ? 'ok thin' : 'thin')}</div>
               <div class="meta" style="margin-top:4px">${s.subs.filter((x) => x.progress >= 100).length}/${s.subs.length} sub materi selesai</div></div></div>`;
-          }).join('') : emptyHTML('🌱', 'Belum ada materi', 'Tambahkan materi pokok pertamamu untuk mulai memantau progres.', '<button class="btn primary" data-act="new-subject">＋ Tambah Materi</button>')}</div>
+          }).join('') : emptyHTML('🌱', 'Belum ada materi', 'Tambahkan materi pokok pertamamu untuk mulai memantau progres.', '<button class="btn primary" data-act="new-subject">＋ Tambah Materi</button> <button class="btn" data-act="sample">✨ Coba data contoh</button>')}</div>
         </div>
         <div class="card">
           <h3>🧭 Level Kamu</h3>
@@ -612,7 +629,7 @@
     el.innerHTML = `
       <div class="page-head">
         <div><h1>🗓️ Kalender & Target</h1><p>Rencanakan target per minggu & per bulan, lihat jejak belajarmu.</p></div>
-        <button class="btn" data-act="ics">📥 Ekspor ke Google/Apple Calendar</button>
+        <button class="btn" data-act="ics">📅 Tambahkan ke Google/Apple Calendar</button>
       </div>
       <div class="cal-wrap">
         <div class="card">
@@ -685,7 +702,7 @@
   function renderSettings() {
     const el = $('#view-settings');
     const R = S.reminder;
-    const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+    const perm = NATIVE ? (NATIVE.notificationsAllowed() ? 'granted' : 'default') : 'Notification' in window ? Notification.permission : 'unsupported';
     const permTxt = { granted: '✅ Diizinkan', denied: '⛔ Diblokir (ubah di pengaturan browser)', default: '❔ Belum diizinkan', unsupported: '⚠️ Browser tidak mendukung' }[perm];
     el.innerHTML = `
       <div class="page-head"><div><h1>⚙️ Pengaturan</h1><p>Atur profil, target, pengingat, dan data.</p></div></div>
@@ -712,17 +729,17 @@
             <label class="switch"><input type="checkbox" name="enabled" ${R.enabled ? 'checked' : ''}/><span></span></label></div>
           <div class="field" style="margin-top:12px"><label for="rTime">Jam pengingat</label><input class="input" type="time" id="rTime" name="time" value="${esc(R.time)}" style="max-width:160px" /></div>
           <div class="field"><label>Hari</label><div class="days">${DOW_MON.map((d, i) => { const v = (i + 1) % 7; return `<label><input type="checkbox" name="days" value="${v}" ${R.days.includes(v) ? 'checked' : ''}/><span>${d}</span></label>`; }).join('')}</div></div>
-          <div class="settings-row"><div class="s-txt"><strong>Notifikasi browser</strong><span>${permTxt}</span></div>
+          <div class="settings-row"><div class="s-txt"><strong>Notifikasi${NATIVE ? '' : ' browser'}</strong><span>${permTxt}</span></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="notif-perm">Izinkan</button><button type="button" class="btn sm" data-act="notif-test">Tes</button></div></div>
-          <div class="tip" style="margin:10px 0 14px">📅 <strong>Pengingat paling andal:</strong> notifikasi browser hanya muncul saat Growza terbuka (atau terpasang sebagai aplikasi). Agar tetap diingatkan walau aplikasi ditutup, ekspor pengingat harian + semua target ke Google Calendar / Apple Calendar.
-            <div style="margin-top:10px"><button type="button" class="btn sm" data-act="ics">📥 Unduh file kalender (.ics)</button></div></div>
+          <div class="tip" style="margin:10px 0 14px">${NATIVE ? '📱 Pengingat & tenggat dikirim sebagai notifikasi HP walau Growza sedang ditutup. Kamu juga bisa menambahkannya ke Google Calendar.' : '📅 <strong>Pengingat paling andal:</strong> notifikasi browser hanya muncul saat Growza terbuka (atau terpasang sebagai aplikasi). Agar tetap diingatkan walau aplikasi ditutup, ekspor pengingat harian + semua target ke Google Calendar / Apple Calendar.'}
+            <div style="margin-top:10px"><button type="button" class="btn sm" data-act="ics">📅 Tambahkan ke kalender</button></div></div>
           <button class="btn primary" type="submit">Simpan pengingat</button>
         </form>
 
         <div class="card span-2">
           <h3>💾 Data</h3>
           <div class="settings-row"><div class="s-txt"><strong>Cadangkan data</strong><span>Data disimpan di browser ini. Unduh cadangan secara berkala agar aman / pindah perangkat.</span></div><button class="btn" data-act="export">⬇️ Ekspor JSON</button></div>
-          <div class="settings-row"><div class="s-txt"><strong>Pulihkan data</strong><span>Impor file cadangan Growza (.json). Data sekarang akan diganti.</span></div><label class="btn">⬆️ Impor JSON<input type="file" id="importFile" accept="application/json,.json" hidden /></label></div>
+          <div class="settings-row"><div class="s-txt"><strong>Pulihkan data</strong><span>Impor file cadangan Growza (.json). Data sekarang akan diganti.</span></div><div style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn">⬆️ Impor file<input type="file" id="importFile" accept="application/json,.json" hidden /></label><button class="btn" data-act="import-paste">📋 Tempel teks</button></div></div>
           <div class="settings-row"><div class="s-txt"><strong>Data contoh</strong><span>Tambahkan contoh materi & jurnal untuk melihat cara kerja aplikasi.</span></div><button class="btn" data-act="sample">✨ Isi contoh</button></div>
           <div class="settings-row"><div class="s-txt"><strong>Hapus semua data</strong><span>Tidak bisa dibatalkan. Ekspor dulu jika perlu.</span></div><button class="btn danger" data-act="reset">🗑️ Reset</button></div>
         </div>
@@ -984,6 +1001,7 @@
       case 'notif-perm': askPermission(); break;
       case 'notif-test': notify('🌱 Growza', 'Ini contoh pengingat. Semangat belajar hari ini!'); break;
       case 'export': exportData(); break;
+      case 'import-paste': importPaste(); break;
       case 'sample': loadSample(); break;
       case 'reset': confirmBox('Semua materi, jurnal, dan target akan dihapus permanen.', () => { const th = S.theme; S = defaults(); S.theme = th; commit(); toast('Data direset'); }, 'Hapus Semua'); break;
       case 'dismiss-banner': S.reminder.lastNotified = today(); bannerDismissed = today(); save(); renderBanner(); break;
@@ -1013,13 +1031,19 @@
         <div style="display:flex;gap:8px"><button class="btn primary sm" data-act="new-log">✍️ Catat sekarang</button><button class="btn sm" data-act="dismiss-banner">Nanti</button></div>`;
     }
   }
+  window.growzaNativePermission = () => {
+    toast(NATIVE.notificationsAllowed() ? '🔔 Notifikasi diaktifkan!' : '⛔ Izin notifikasi ditolak');
+    if (currentView === 'settings') renderSettings();
+  };
   async function askPermission() {
+    if (NATIVE) { if (NATIVE.notificationsAllowed()) toast('🔔 Notifikasi sudah aktif'); else NATIVE.requestNotificationPermission(); return; }
     if (!('Notification' in window)) { toast('⚠️ Browser ini tidak mendukung notifikasi'); return; }
     const p = await Notification.requestPermission();
     toast(p === 'granted' ? '🔔 Notifikasi diaktifkan!' : '⛔ Izin notifikasi ditolak');
     if (currentView === 'settings') renderSettings();
   }
   async function notify(title, body) {
+    if (NATIVE) { if (NATIVE.notificationsAllowed()) NATIVE.notify(title, body); else toast(`${title}: ${body}`, 5000); return; }
     if (!('Notification' in window) || Notification.permission !== 'granted') { toast(`${title}: ${body}`, 5000); return; }
     try {
       const reg = 'serviceWorker' in navigator && (await navigator.serviceWorker.getRegistration());
@@ -1030,6 +1054,7 @@
   function reminderTick() {
     renderBanner();
     const t = today();
+    if (NATIVE) return; // the Android app schedules its own notifications
     if (reminderDue() && S.reminder.lastNotified !== t) {
       S.reminder.lastNotified = t; save();
       const st = streak();
@@ -1076,34 +1101,76 @@
       while (s.length > 70) { out.push(s.slice(0, 70)); s = ' ' + s.slice(70); }
       out.push(s); return out.join('\r\n');
     }).join('\r\n');
-    download(`growza-kalender-${today()}.ics`, text, 'text/calendar');
-    toast('📅 File .ics diunduh — buka untuk menambahkan ke kalendermu');
+    const BY2 = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+    const [hh, mm] = (R.time || '19:00').split(':');
+    const st = `${dt(today())}T${hh}${mm}00`;
+    const endD = new Date(parseD(today())); endD.setHours(+hh, +mm + Math.max(15, S.targets.dailyMinutes || 30));
+    const en = `${dt(ymd(endD))}T${pad(endD.getHours())}${pad(endD.getMinutes())}00`;
+    const gcal = 'https://calendar.google.com/calendar/render?' + new URLSearchParams({
+      action: 'TEMPLATE', text: '🌱 Waktunya belajar (Growza)', dates: `${st}/${en}`,
+      details: `Target harian: ${fmtMin(S.targets.dailyMinutes)}. Jangan lupa catat hasil belajarmu di Growza!`,
+      recur: `RRULE:FREQ=WEEKLY;BYDAY=${(R.days.length ? R.days : [0, 1, 2, 3, 4, 5, 6]).map((d) => BY2[d]).join(',')}`,
+    }).toString();
+    exportBox({
+      title: '📅 Tambahkan ke Kalender',
+      intro: `<p style="margin-top:0"><strong>Cara tercepat:</strong> buat pengingat belajar harian (jam ${esc(R.time)}) langsung di Google Calendar.</p>
+        <p><a class="btn primary" href="${esc(gcal)}" target="_blank" rel="noopener noreferrer">➕ Buka di Google Calendar</a></p>
+        <p class="muted small">Untuk memasukkan <strong>semua</strong> target & tenggat sekaligus: unduh file .ics lalu impor di Google Calendar (Setelan → Impor) atau buka di Apple Calendar. Jika tombol unduh tidak bekerja, salin teks di bawah dan simpan sebagai file <code>growza.ics</code>.</p>`,
+      name: `growza-kalender-${today()}.ics`, text, type: 'text/calendar',
+    });
   }
 
   // ================= Data import/export =================
   function download(name, text, type) {
+    if (NATIVE) { const where = NATIVE.saveFile(name, text, type); toast(where ? `✅ Tersimpan: ${where}` : '⚠️ Gagal menyimpan file', 4500); return; }
     const blob = new Blob([text], { type });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
-  function exportData() { download(`growza-backup-${today()}.json`, JSON.stringify(S, null, 2), 'application/json'); toast('💾 Cadangan diunduh'); }
+  function exportBox({ title, intro, name, text, type }) {
+    openModal({
+      title,
+      body: `${intro}<textarea class="input" id="exportText" readonly style="min-height:160px;font-family:ui-monospace,monospace;font-size:.75rem">${esc(text)}</textarea>`,
+      extraFoot: '<button type="button" class="btn" id="exCopy">📋 Salin</button><button type="button" class="btn" id="exDl">⬇️ Unduh file</button>',
+    });
+    $('#exCopy').addEventListener('click', async () => {
+      const ta = $('#exportText');
+      try { await navigator.clipboard.writeText(text); toast('📋 Tersalin!'); } catch { ta.focus(); ta.select(); toast('Teks sudah dipilih — tekan Ctrl/Cmd+C'); }
+    });
+    $('#exDl').addEventListener('click', () => { download(name, text, type); if (!NATIVE) toast('⬇️ Mengunduh…'); });
+  }
+  function exportData() {
+    exportBox({
+      title: '💾 Cadangkan Data',
+      intro: '<p style="margin-top:0" class="muted small">Simpan teks ini (salin ke catatan / Google Drive) atau unduh sebagai file. Pulihkan lewat <strong>Impor</strong> di Pengaturan.</p>',
+      name: `growza-backup-${today()}.json`, text: JSON.stringify(S, null, 2), type: 'application/json',
+    });
+  }
+  function restoreFrom(raw) {
+    const p = JSON.parse(raw);
+    if (!p || !Array.isArray(p.subjects) || !Array.isArray(p.logs)) throw new Error('format');
+    const d = defaults();
+    S = { ...d, ...p, profile: { ...d.profile, ...p.profile }, targets: { ...d.targets, ...p.targets }, reminder: { ...d.reminder, ...p.reminder } };
+    S.goals = Array.isArray(S.goals) ? S.goals : [];
+    S.subjects.forEach((s) => { s.links = (s.links || []).filter((l) => safeUrl(l.url)); s.subs = s.subs || []; s.subs.forEach((x) => { x.links = (x.links || []).filter((l) => safeUrl(l.url)); }); });
+    S.logs.forEach((l) => { l.link = safeUrl(l.link); });
+    applyTheme(); commit(); toast('✅ Data berhasil dipulihkan');
+  }
+  function importPaste() {
+    openModal({
+      title: '⬆️ Pulihkan dari Teks',
+      submitLabel: 'Pulihkan',
+      body: '<p class="muted small" style="margin-top:0">Tempel teks cadangan Growza (JSON). Data sekarang akan diganti.</p><textarea class="input" id="impText" name="json" style="min-height:180px;font-family:ui-monospace,monospace;font-size:.75rem"></textarea>',
+      onSubmit: (fd) => { try { restoreFrom(String(fd.get('json') || '')); } catch { toast('⚠️ Teks cadangan tidak valid'); return false; } },
+    });
+  }
   function importData(e) {
     const f = e.target.files[0];
     if (!f) return;
     const rd = new FileReader();
-    rd.onload = () => {
-      try {
-        const p = JSON.parse(rd.result);
-        if (!p || !Array.isArray(p.subjects) || !Array.isArray(p.logs)) throw new Error('format');
-        const d = defaults();
-        S = { ...d, ...p, profile: { ...d.profile, ...p.profile }, targets: { ...d.targets, ...p.targets }, reminder: { ...d.reminder, ...p.reminder } };
-        S.subjects.forEach((s) => { s.links = (s.links || []).filter((l) => safeUrl(l.url)); s.subs = s.subs || []; s.subs.forEach((x) => { x.links = (x.links || []).filter((l) => safeUrl(l.url)); }); });
-        S.logs.forEach((l) => { l.link = safeUrl(l.link); });
-        applyTheme(); commit(); toast('✅ Data berhasil dipulihkan');
-      } catch { toast('⚠️ File tidak valid'); }
-    };
+    rd.onload = () => { try { restoreFrom(rd.result); } catch { toast('⚠️ File tidak valid'); } };
     rd.readAsText(f);
   }
 
@@ -1139,12 +1206,13 @@
   applyTheme();
   S.seenBadges = S.seenBadges || [];
   if (!S.seenBadges.length) S.seenBadges = BADGES.filter((b) => b.test()).map((b) => b.id);
-  const hash = location.hash.slice(1);
-  if (['dashboard', 'subjects', 'calendar', 'journal', 'settings'].includes(hash)) go(hash); else render();
+  const fromHash = Object.keys(HASH).find((k) => HASH[k] === location.hash.slice(1));
+  if (fromHash) go(fromHash); else render();
   setInterval(reminderTick, 30000);
   setTimeout(reminderTick, 1500);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { reminderTick(); if (currentView === 'dashboard') renderDashboard(); } });
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  syncNative();
+  if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => { /* offline mode unavailable */ });
   }
 })();

@@ -11,7 +11,19 @@ Aplikasi web untuk memantau perkembangan proses belajar: materi pokok, sub mater
 - **Motivasi** — kutipan harian, pesan sesuai kondisi, streak 🔥, level & XP (Benih → Legenda Hutan), 12 lencana prestasi, confetti saat target tercapai, tips belajar.
 - Tema terang/gelap, tampilan mobile, bisa dipasang sebagai aplikasi (PWA, bisa offline), ekspor/impor cadangan JSON.
 
-## Cara menjalankan
+## 📱 Install di HP / Tablet Android (APK)
+Unduh APK terbaru dari HP/tablet:
+
+**https://github.com/riskamaghfira02/growza/releases/latest/download/Growza.apk**
+
+1. Buka file `Growza.apk`, izinkan *Instal aplikasi tidak dikenal* bila diminta.
+2. Buka Growza dan izinkan notifikasi.
+3. Pengingat belajar harian & tenggat target muncul sebagai notifikasi HP, **walau aplikasi ditutup**.
+
+APK dibuat otomatis oleh GitHub Actions (`.github/workflows/android.yml`) setiap ada perubahan. Versi baru bisa dipasang di atas versi lama tanpa kehilangan data (data tersimpan di HP).
+Kode aplikasi Android ada di folder `android/` (WebView + notifikasi native). Build manual: `cd android && ./gradlew assembleRelease`.
+
+## Cara menjalankan (web)
 Tanpa instalasi/build. Jalankan server statis di folder ini:
 
 ```bash
