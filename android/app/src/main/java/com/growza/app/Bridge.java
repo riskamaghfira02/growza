@@ -1,6 +1,9 @@
 package com.growza.app;
 
 import android.Manifest;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.view.WindowManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -44,6 +47,43 @@ public class Bridge {
     @JavascriptInterface
     public void requestNotificationPermission() {
         act.runOnUiThread(act::requestNotificationPermission);
+    }
+
+    /** Schedules the focus-timer-finished notification at epoch millis {@code at}. */
+    @JavascriptInterface
+    public void scheduleFocus(double at, String title, String body) {
+        AlarmManager am = (AlarmManager) act.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        PendingIntent pi = focusIntent(title, body);
+        long when = (long) at;
+        try {
+            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+        } catch (SecurityException e) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+        }
+    }
+
+    @JavascriptInterface
+    public void cancelFocus() {
+        AlarmManager am = (AlarmManager) act.getSystemService(Context.ALARM_SERVICE);
+        if (am != null) am.cancel(focusIntent(null, null));
+    }
+
+    /** Keeps the screen awake while the focus timer runs. */
+    @JavascriptInterface
+    public void keepScreenOn(boolean on) {
+        act.runOnUiThread(() -> {
+            if (on) act.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else act.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+    }
+
+    private PendingIntent focusIntent(String title, String body) {
+        Intent i = new Intent(act, FocusReceiver.class);
+        if (title != null) i.putExtra("title", title);
+        if (body != null) i.putExtra("body", body);
+        return PendingIntent.getBroadcast(act, 3, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     /** Saves text to the Downloads folder. Returns a short description of where, or "" on failure. */

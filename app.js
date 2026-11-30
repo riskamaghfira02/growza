@@ -60,6 +60,9 @@
     reminder: { enabled: true, time: '19:00', days: [0, 1, 2, 3, 4, 5, 6], lastNotified: '', lastDeadlineNotified: '' },
     quoteOffset: 0,
     seenBadges: [],
+    deleted: {},
+    settingsU: 0,
+    sync: { token: '', gistId: '', last: 0 },
   });
   let S;
   function load() {
@@ -68,7 +71,7 @@
       const d = defaults();
       if (!raw) return d;
       const p = JSON.parse(raw);
-      return { ...d, ...p, profile: { ...d.profile, ...p.profile }, targets: { ...d.targets, ...p.targets }, reminder: { ...d.reminder, ...p.reminder } };
+      return { ...d, ...p, profile: { ...d.profile, ...p.profile }, targets: { ...d.targets, ...p.targets }, reminder: { ...d.reminder, ...p.reminder }, sync: { ...d.sync, ...p.sync } };
     } catch { return defaults(); }
   }
   function save() {
@@ -284,7 +287,7 @@
 
   // ================= Navigation =================
   let currentView = 'dashboard';
-  const HASH = { dashboard: 'beranda', subjects: 'materi', calendar: 'kalender', journal: 'jurnal', settings: 'pengaturan' };
+  const HASH = { dashboard: 'beranda', subjects: 'materi', focus: 'fokus', calendar: 'kalender', journal: 'jurnal', settings: 'pengaturan' };
   function go(view) {
     currentView = view;
     $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
@@ -392,6 +395,7 @@
         </div>
         ${ringHTML(prog, '', 'total progres')}
       </div>
+      ${quickLogHTML()}
 
       <div class="grid grid-4" style="margin-bottom:18px">
         <div class="card stat"><div class="stat-ico t-orange">🔥</div><div><div class="val">${st} hari</div><div class="lbl">Streak · terbaik ${bestStreak()}</div></div></div>
@@ -679,9 +683,13 @@
     const total = logs.reduce((a, l) => a + (+l.minutes || 0), 0);
     el.innerHTML = `
       <div class="page-head">
-        <div><h1>📝 Jurnal Belajar</h1><p>Catatan harian: apa yang dipelajari, berapa lama, dan hasilnya.</p></div>
-        <button class="btn primary" data-act="new-log">✍️ Catat Sesi</button>
+        <div><h1>📝 Jurnal & Statistik</h1><p>Catatan harian: apa yang dipelajari, berapa lama, dan hasilnya.</p></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <div class="tabs"><button class="${journalTab === 'log' ? 'active' : ''}" data-act="journal-tab" data-k="log">📝 Catatan</button><button class="${journalTab === 'stats' ? 'active' : ''}" data-act="journal-tab" data-k="stats">📊 Statistik</button></div>
+          <button class="btn primary" data-act="new-log">✍️ Catat Sesi</button>
+        </div>
       </div>
+      ${journalTab === 'stats' ? statsHTML() : `
       <div class="grid grid-3" style="margin-bottom:18px">
         <div class="card stat"><div class="stat-ico t-purple">📓</div><div><div class="val">${logs.length}</div><div class="lbl">Sesi tercatat</div></div></div>
         <div class="card stat"><div class="stat-ico t-green">⏱️</div><div><div class="val">${fmtMin(total)}</div><div class="lbl">Total durasi</div></div></div>
@@ -694,8 +702,9 @@
         <div style="margin-bottom:18px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin:0 4px 8px"><strong>${fmtDate(d)}</strong><span class="chip">⏱️ ${fmtMin(ls.reduce((a, l) => a + (+l.minutes || 0), 0))}</span></div>
           <div class="list">${ls.map(logItemHTML).join('')}</div>
-        </div>`).join('') : `<div class="card">${emptyHTML('📓', 'Belum ada catatan', 'Setiap sesi belajar yang dicatat menambah XP & menjaga streak-mu 🔥', '<button class="btn primary" data-act="new-log">✍️ Catat Sesi Pertama</button>')}</div>`}`;
-    $('#journalFilter').addEventListener('change', (e) => { journalFilter = e.target.value; renderJournal(); });
+        </div>`).join('') : `<div class="card">${emptyHTML('📓', 'Belum ada catatan', 'Setiap sesi belajar yang dicatat menambah XP & menjaga streak-mu 🔥', '<button class="btn primary" data-act="new-log">✍️ Catat Sesi Pertama</button>')}</div>`}`}`;
+    const jf = $('#journalFilter');
+    if (jf) jf.addEventListener('change', (e) => { journalFilter = e.target.value; renderJournal(); });
   }
 
   // ================= Render: Settings =================
@@ -736,6 +745,7 @@
           <button class="btn primary" type="submit">Simpan pengingat</button>
         </form>
 
+        ${syncCardHTML()}
         <div class="card span-2">
           <h3>💾 Data</h3>
           <div class="settings-row"><div class="s-txt"><strong>Cadangkan data</strong><span>Data disimpan di browser ini. Unduh cadangan secara berkala agar aman / pindah perangkat.</span></div><button class="btn" data-act="export">⬇️ Ekspor JSON</button></div>
@@ -766,6 +776,14 @@
       if (S.reminder.enabled && 'Notification' in window && Notification.permission === 'default') askPermission();
     });
     $('#importFile').addEventListener('change', importData);
+    const sf = $('#syncForm');
+    if (sf) sf.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const tok = String(new FormData(sf).get('token') || '').trim();
+      if (!/^(ghp_|github_pat_|gho_)[A-Za-z0-9_]{20,}$/.test(tok)) { toast('⚠️ Token tidak dikenali. Salin token yang diawali ghp_', 4500); return; }
+      S.sync = { token: tok, gistId: '', last: 0 };
+      save(); renderSettings(); syncNow(true);
+    });
   }
 
   // ================= Render orchestration =================
@@ -773,9 +791,9 @@
   function render() {
     renderNavLevel();
     renderBanner();
-    ({ dashboard: renderDashboard, subjects: renderSubjects, calendar: renderCalendar, journal: renderJournal, settings: renderSettings })[currentView]();
+    ({ dashboard: renderDashboard, subjects: renderSubjects, focus: renderFocus, calendar: renderCalendar, journal: renderJournal, settings: renderSettings })[currentView]();
   }
-  function commit() { save(); render(); checkNewBadges(); }
+  function commit() { stampChanges(); save(); render(); checkNewBadges(); scheduleSync(); }
 
   // ================= Forms =================
   const COLORS = ['#6d5dfc', '#22c3a6', '#f5a524', '#ef4864', '#3bb4ff', '#b05cf6', '#ff7a45', '#18b47b'];
@@ -843,13 +861,14 @@
       body: `<div class="muted small" style="margin-bottom:10px">${esc(subject.emoji)} ${esc(subject.name)}</div>
         <div style="text-align:center;font-size:3rem;font-weight:800;color:var(--primary)" id="qpVal">${x.progress}%</div>
         <input type="range" id="qp" name="progress" min="0" max="100" step="5" value="${x.progress}" />
-        <div style="display:flex;gap:6px;justify-content:center;margin-top:12px;flex-wrap:wrap">${[25, 50, 75, 100].map((v) => `<button type="button" class="btn sm" data-qp="${v}">${v}%</button>`).join('')}</div>`,
+        <div style="display:flex;gap:6px;justify-content:center;margin-top:12px;flex-wrap:wrap"><button type="button" class="btn sm" data-qd="-10">−10</button>${[25, 50, 75, 100].map((v) => `<button type="button" class="btn sm" data-qp="${v}">${v}%</button>`).join('')}<button type="button" class="btn sm" data-qd="10">+10</button></div>`,
       onSubmit: (fd) => { setProgress(subject, x, clamp(parseInt(fd.get('progress'), 10) || 0, 0, 100)); commit(); },
     });
     const r = $('#qp');
     const upd = () => { $('#qpVal').textContent = r.value + '%'; };
     r.addEventListener('input', upd);
     $$('[data-qp]').forEach((b) => b.addEventListener('click', () => { r.value = b.dataset.qp; upd(); }));
+    $$('[data-qd]').forEach((b) => b.addEventListener('click', () => { r.value = clamp(+r.value + +b.dataset.qd, 0, 100); upd(); }));
   }
 
   function setProgress(subject, x, p, silent = false) {
@@ -872,7 +891,7 @@
   }
 
   function logForm(prefill = {}, existing) {
-    const l = existing || { date: prefill.date || today(), subjectId: prefill.subjectId || (S.subjects[0] && S.subjects[0].id) || '', subId: '', minutes: 30, notes: '', link: '' };
+    const l = existing || { date: prefill.date || today(), subjectId: prefill.subjectId ?? ((S.subjects[0] && S.subjects[0].id) || ''), subId: prefill.subId || '', minutes: prefill.minutes || 30, notes: prefill.notes || '', link: '' };
     const subOpts = (sid, sel) => {
       const s = subjectById(sid);
       return '<option value="">— (tidak spesifik) —</option>' + (s ? s.subs.map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${x.progress >= 100 ? '✓ ' : ''}${esc(x.name)} (${x.progress}%)</option>`).join('') : '');
@@ -883,7 +902,7 @@
       body: `
         <div class="row">
           <div class="field"><label for="lDate">Tanggal</label><input class="input" type="date" id="lDate" name="date" value="${esc(l.date)}" max="${today()}" required /></div>
-          <div class="field"><label for="lMin">Durasi (menit)</label><input class="input" type="number" id="lMin" name="minutes" min="1" max="1440" value="${l.minutes}" required /></div>
+          <div class="field"><label for="lMin">Durasi (menit)</label><input class="input" type="number" inputmode="numeric" id="lMin" name="minutes" min="1" max="1440" value="${l.minutes}" required /></div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin:-6px 0 14px">${[15, 30, 45, 60, 90, 120].map((v) => `<button type="button" class="btn sm" data-min="${v}">${fmtMin(v)}</button>`).join('')}</div>
         <div class="field"><label for="lSubj">Materi pokok</label><select class="input" id="lSubj" name="subjectId"><option value="">— Belajar umum —</option>${S.subjects.map((s) => `<option value="${s.id}" ${s.id === l.subjectId ? 'selected' : ''}>${esc(s.emoji)} ${esc(s.name)}</option>`).join('')}</select></div>
@@ -974,7 +993,7 @@
           commit();
         }
         break;
-      case 'new-log': logForm({ subjectId: a.dataset.sid, date: a.dataset.date && a.dataset.date <= today() ? a.dataset.date : undefined }); break;
+      case 'new-log': logForm({ subjectId: a.dataset.sid, subId: a.dataset.subid, date: a.dataset.date && a.dataset.date <= today() ? a.dataset.date : undefined }); break;
       case 'edit-log': { const l = S.logs.find((x) => x.id === a.dataset.id); l && logForm({}, l); break; }
       case 'del-log': confirmBox('Hapus catatan belajar ini?', () => { S.logs = S.logs.filter((x) => x.id !== a.dataset.id); commit(); }); break;
       case 'next-quote': S.quoteOffset = (S.quoteOffset || 0) + 1; save(); render(); break;
@@ -998,12 +1017,24 @@
         break;
       }
       case 'ics': downloadICS(); break;
+      case 'sync-now': syncNow(true); break;
+      case 'sync-off': confirmBox('Putuskan sinkron di perangkat ini? Data di perangkat ini tetap ada; data di perangkat lain tidak berubah.', () => { S.sync = { token: '', gistId: '', last: 0 }; save(); renderSettings(); toast('Sinkron diputus'); }, 'Putuskan'); break;
+      case 'focus-start': fStart(); break;
+      case 'focus-pause': fPause(); break;
+      case 'focus-reset': fReset(); break;
+      case 'focus-skip': fSkip(); break;
+      case 'focus-mode': if (F.status !== 'running') fSwitch(a.dataset.k); else toast('Jeda dulu timer-nya untuk ganti mode'); break;
+      case 'focus-preset': F.focusMin = +a.dataset.f; F.breakMin = +a.dataset.b; if (F.status !== 'running') fReset(); else { saveF(); renderFocus(); } break;
+      case 'focus-custom': focusCustom(); break;
+      case 'journal-tab': journalTab = a.dataset.k; renderJournal(); break;
+      case 'stats-prev': statsMonth = new Date(statsMonth.getFullYear(), statsMonth.getMonth() - 1, 1); renderJournal(); break;
+      case 'stats-next': statsMonth = new Date(statsMonth.getFullYear(), statsMonth.getMonth() + 1, 1); renderJournal(); break;
       case 'notif-perm': askPermission(); break;
       case 'notif-test': notify('🌱 Growza', 'Ini contoh pengingat. Semangat belajar hari ini!'); break;
       case 'export': exportData(); break;
       case 'import-paste': importPaste(); break;
       case 'sample': loadSample(); break;
-      case 'reset': confirmBox('Semua materi, jurnal, dan target akan dihapus permanen.', () => { const th = S.theme; S = defaults(); S.theme = th; commit(); toast('Data direset'); }, 'Hapus Semua'); break;
+      case 'reset': confirmBox('Semua materi, jurnal, dan target akan dihapus permanen.', () => { const th = S.theme, sy = S.sync, dl = S.deleted; S = defaults(); S.theme = th; S.sync = sy; S.deleted = dl; commit(); toast('Data direset'); }, 'Hapus Semua'); break;
       case 'dismiss-banner': S.reminder.lastNotified = today(); bannerDismissed = today(); save(); renderBanner(); break;
       default: break;
     }
@@ -1145,14 +1176,15 @@
     exportBox({
       title: '💾 Cadangkan Data',
       intro: '<p style="margin-top:0" class="muted small">Simpan teks ini (salin ke catatan / Google Drive) atau unduh sebagai file. Pulihkan lewat <strong>Impor</strong> di Pengaturan.</p>',
-      name: `growza-backup-${today()}.json`, text: JSON.stringify(S, null, 2), type: 'application/json',
+      name: `growza-backup-${today()}.json`, text: JSON.stringify({ ...S, sync: undefined }, null, 2), type: 'application/json',
     });
   }
   function restoreFrom(raw) {
     const p = JSON.parse(raw);
     if (!p || !Array.isArray(p.subjects) || !Array.isArray(p.logs)) throw new Error('format');
     const d = defaults();
-    S = { ...d, ...p, profile: { ...d.profile, ...p.profile }, targets: { ...d.targets, ...p.targets }, reminder: { ...d.reminder, ...p.reminder } };
+    const keepSync = S.sync;
+    S = { ...d, ...p, profile: { ...d.profile, ...p.profile }, targets: { ...d.targets, ...p.targets }, reminder: { ...d.reminder, ...p.reminder }, sync: keepSync, deleted: { ...(S.deleted || {}), ...(p.deleted || {}) } };
     S.goals = Array.isArray(S.goals) ? S.goals : [];
     S.subjects.forEach((s) => { s.links = (s.links || []).filter((l) => safeUrl(l.url)); s.subs = s.subs || []; s.subs.forEach((x) => { x.links = (x.links || []).filter((l) => safeUrl(l.url)); }); });
     S.logs.forEach((l) => { l.link = safeUrl(l.link); });
@@ -1202,15 +1234,469 @@
     toast('✨ Data contoh ditambahkan');
   }
 
+  // ================= Change tracking (for sync) =================
+  // Every synced record carries `u` (last-modified ms). Changes are detected by
+  // comparing each record with a snapshot taken at the previous commit.
+  let prevMap = new Map();
+  function snapshotMap() {
+    const m = new Map();
+    const strip = (o) => { const { u, ...r } = o; return r; };
+    S.subjects.forEach((s) => {
+      const { subs, u, ...rest } = s;
+      m.set('s:' + s.id, [JSON.stringify(rest), s]);
+      (subs || []).forEach((x) => m.set('x:' + x.id, [JSON.stringify({ ...strip(x), _p: s.id }), x]));
+    });
+    S.logs.forEach((l) => m.set('l:' + l.id, [JSON.stringify(strip(l)), l]));
+    S.goals.forEach((g) => m.set('g:' + g.id, [JSON.stringify(strip(g)), g]));
+    m.set('settings', [JSON.stringify({ p: S.profile, t: S.targets, r: [S.reminder.enabled, S.reminder.time, S.reminder.days] }), null]);
+    return m;
+  }
+  function stampChanges() {
+    const now = Date.now();
+    const cur = snapshotMap();
+    S.deleted = S.deleted || {};
+    cur.forEach(([json, ref], key) => {
+      const prev = prevMap.get(key);
+      if (prev && prev[0] === json) return;
+      if (key === 'settings') { if (prev) S.settingsU = now; } else ref.u = now;
+    });
+    prevMap.forEach((_, key) => { if (!cur.has(key)) S.deleted[key] = now; });
+    prevMap = snapshotMap();
+  }
+
+  // ================= Sync HP ↔ laptop (via GitHub Gist) =================
+  const GIST_FILE = 'growza-sync.json';
+  let syncing = false, syncTimer = null, syncMsg = '', syncErr = false;
+  const syncOn = () => !!(S.sync && S.sync.token);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  function syncPayload() {
+    const cutoff = Date.now() - 180 * 864e5;
+    const deleted = {};
+    Object.entries(S.deleted || {}).forEach(([k, t]) => { if (t > cutoff) deleted[k] = t; });
+    S.deleted = deleted;
+    const R = S.reminder;
+    return { app: 'growza', v: 1, subjects: S.subjects, logs: S.logs, goals: S.goals, deleted,
+      profile: S.profile, targets: S.targets, reminder: { enabled: R.enabled, time: R.time, days: R.days }, settingsU: S.settingsU || 0 };
+  }
+  function applyRemote(R) {
+    const del = { ...(S.deleted || {}) };
+    Object.entries(R.deleted || {}).forEach(([k, t]) => { if (!del[k] || t > del[k]) del[k] = t; });
+    const alive = (k, it) => !(del[k] && del[k] >= (it.u || 0));
+    const pick = (a, b) => (!a ? b : (b.u || 0) > (a.u || 0) ? b : a);
+
+    const subjMap = new Map();
+    [...S.subjects, ...(R.subjects || [])].forEach((s) => subjMap.set(s.id, pick(subjMap.get(s.id), s)));
+    const subsAll = new Map();
+    [...S.subjects, ...(R.subjects || [])].forEach((s) => (s.subs || []).forEach((x) => {
+      const cur = subsAll.get(x.id);
+      if (!cur || pick(cur.item, x) === x) subsAll.set(x.id, { item: x, parent: s.id });
+    }));
+    const subsBy = {};
+    subsAll.forEach(({ item, parent }, id) => { if (alive('x:' + id, item)) (subsBy[parent] = subsBy[parent] || []).push(clone(item)); });
+    const subjects = [...subjMap.keys()].filter((id) => alive('s:' + id, subjMap.get(id))).map((id) => {
+      const { subs, ...rest } = subjMap.get(id);
+      return { ...clone(rest), subs: subsBy[id] || [] };
+    });
+    const mergeList = (a, b, pfx) => {
+      const m = new Map();
+      [...a, ...(b || [])].forEach((x) => m.set(x.id, pick(m.get(x.id), x)));
+      return [...m.values()].filter((x) => alive(pfx + x.id, x)).map(clone);
+    };
+    S.subjects = subjects;
+    S.logs = mergeList(S.logs, R.logs, 'l:');
+    S.goals = mergeList(S.goals, R.goals, 'g:');
+    S.deleted = del;
+    if ((R.settingsU || 0) > (S.settingsU || 0)) {
+      S.profile = { ...S.profile, ...(R.profile || {}) };
+      S.targets = { ...S.targets, ...(R.targets || {}) };
+      if (R.reminder) Object.assign(S.reminder, { enabled: R.reminder.enabled, time: R.reminder.time, days: R.reminder.days });
+      S.settingsU = R.settingsU;
+    }
+    prevMap = snapshotMap();
+  }
+  async function gh(path, opts = {}) {
+    const r = await fetch('https://api.github.com' + path, {
+      ...opts, cache: 'no-store',
+      headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + S.sync.token, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+    });
+    if (r.status === 401) throw Object.assign(new Error('Token tidak valid / kedaluwarsa. Buat token baru.'), { status: 401 });
+    if (r.status === 404) throw Object.assign(new Error('Data sinkron tidak ditemukan'), { status: 404 });
+    if (r.status === 403) throw Object.assign(new Error('Akses ditolak GitHub. Pastikan token mencentang "gist".'), { status: 403 });
+    if (!r.ok) throw Object.assign(new Error('GitHub error ' + r.status), { status: r.status });
+    return r.json();
+  }
+  async function readGist(id) {
+    const g = await gh('/gists/' + id);
+    const f = g.files && g.files[GIST_FILE];
+    if (!f) return null;
+    const txt = f.truncated ? await (await fetch(f.raw_url, { cache: 'no-store' })).text() : f.content;
+    try { const p = JSON.parse(txt); return p && p.app === 'growza' ? p : null; } catch { return null; }
+  }
+  async function findGist() {
+    for (let page = 1; page <= 5; page++) {
+      const list = await gh(`/gists?per_page=100&page=${page}`);
+      const g = list.find((x) => x.files && x.files[GIST_FILE]);
+      if (g) return g.id;
+      if (list.length < 100) break;
+    }
+    return '';
+  }
+  function scheduleSync(ms = 4000) {
+    if (!syncOn()) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => syncNow(false), ms);
+  }
+  async function syncNow(manual) {
+    if (!syncOn() || syncing) return;
+    if (!manual && modal.open) { scheduleSync(5000); return; } // don't swap data under an open form
+    if (!navigator.onLine) { syncMsg = 'Offline — akan sinkron saat online'; syncErr = false; renderSyncStatus(); return; }
+    syncing = true; syncMsg = 'Menyinkronkan…'; syncErr = false; renderSyncStatus();
+    try {
+      let remote = null;
+      if (S.sync.gistId) {
+        try { remote = await readGist(S.sync.gistId); } catch (e) { if (e.status === 404) S.sync.gistId = ''; else throw e; }
+      }
+      if (!S.sync.gistId) {
+        const found = await findGist();
+        if (found) { S.sync.gistId = found; remote = await readGist(found); }
+      }
+      const before = JSON.stringify(syncPayload());
+      if (remote) applyRemote(remote);
+      const body = JSON.stringify(syncPayload());
+      if (!remote || JSON.stringify(remote) !== body) {
+        const files = { [GIST_FILE]: { content: body } };
+        if (S.sync.gistId) await gh('/gists/' + S.sync.gistId, { method: 'PATCH', body: JSON.stringify({ files }) });
+        else {
+          const g = await gh('/gists', { method: 'POST', body: JSON.stringify({ description: 'Growza — data sinkron (jangan dihapus)', public: false, files }) });
+          S.sync.gistId = g.id;
+        }
+      }
+      S.sync.last = Date.now();
+      syncMsg = '';
+      save();
+      if (before !== body) { render(); checkNewBadges(); }
+      if (manual) toast(before !== body ? '🔄 Sinkron berhasil — data diperbarui' : '🔄 Sinkron berhasil');
+    } catch (e) {
+      syncErr = true;
+      syncMsg = e.message || 'Gagal sinkron';
+      if (manual) toast('⚠️ ' + syncMsg, 5000);
+    } finally {
+      syncing = false;
+      renderSyncStatus();
+    }
+  }
+  const ago = (ms) => {
+    const s = Math.round((Date.now() - ms) / 1000);
+    if (s < 60) return 'baru saja';
+    if (s < 3600) return `${Math.floor(s / 60)} menit lalu`;
+    if (s < 86400) return `${Math.floor(s / 3600)} jam lalu`;
+    return `${Math.floor(s / 86400)} hari lalu`;
+  };
+  function syncStatusHTML() {
+    const cls = syncing ? 'busy' : syncErr ? 'err' : '';
+    const txt = syncMsg || (S.sync && S.sync.last ? `Tersinkron ${ago(S.sync.last)}` : 'Belum pernah sinkron');
+    return `<span class="sync-dot ${cls}"></span><span>${esc(txt)}</span>`;
+  }
+  function renderSyncStatus() { const el = $('#syncStatus'); if (el) el.innerHTML = syncStatusHTML(); }
+  function syncCardHTML() {
+    if (syncOn()) {
+      return `<div class="card span-2">
+        <h3>🔄 Sinkron HP ↔ Laptop</h3>
+        <div class="sync-status" id="syncStatus">${syncStatusHTML()}</div>
+        <p class="muted small">Data otomatis disinkronkan setiap ada perubahan dan setiap aplikasi dibuka. Pasang token yang sama di perangkat lain agar datanya menyatu.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="sync-now">🔄 Sinkronkan sekarang</button><button class="btn danger" data-act="sync-off">Putuskan</button></div>
+      </div>`;
+    }
+    return `<form class="card span-2" id="syncForm">
+      <h3>🔄 Sinkron HP ↔ Laptop</h3>
+      <p class="muted small" style="margin-top:0">Pakai akun GitHub kamu sebagai tempat penyimpanan bersama (gratis). Data disimpan sebagai <em>secret gist</em> (tidak muncul di profil publik) dan menyatu otomatis antara HP, tablet, dan laptop.</p>
+      <ol class="steps">
+        <li>Buka <a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Growza%20Sync" target="_blank" rel="noopener noreferrer">halaman pembuatan token GitHub</a> (login dulu bila diminta).</li>
+        <li>Pada <strong>Expiration</strong> pilih <em>No expiration</em>, pastikan hanya <strong>gist</strong> yang dicentang, lalu klik <strong>Generate token</strong>.</li>
+        <li>Salin token (diawali <code>ghp_</code>), tempel di bawah, klik <strong>Hubungkan</strong>.</li>
+        <li>Lakukan langkah 3 di perangkat lain dengan <strong>token yang sama</strong>. Simpan token di tempat aman.</li>
+      </ol>
+      <div class="field"><label for="syncToken">Token GitHub</label><input class="input" id="syncToken" name="token" type="password" autocomplete="off" placeholder="ghp_xxxxxxxxxxxx" /></div>
+      <button class="btn primary" type="submit">🔗 Hubungkan</button>
+    </form>`;
+  }
+
+  // ================= Focus mode (Pomodoro) =================
+  const FKEY = 'growza:focus';
+  let F = { mode: 'focus', status: 'idle', endAt: 0, remain: 0, total: 0, subjectId: '', subId: '', focusMin: 25, breakMin: 5, date: '', count: 0, mins: 0 };
+  try { F = { ...F, ...JSON.parse(localStorage.getItem(FKEY) || '{}') }; } catch { /* ignore */ }
+  const saveF = () => { try { localStorage.setItem(FKEY, JSON.stringify(F)); } catch { /* ignore */ } };
+  const fDur = (mode = F.mode) => (mode === 'focus' ? F.focusMin : F.breakMin) * 60000;
+  const fRemain = () => (F.status === 'running' ? Math.max(0, F.endAt - Date.now()) : F.status === 'paused' ? F.remain : fDur());
+  const fmtClock = (ms) => { const t = Math.ceil(ms / 1000); return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`; };
+  function fToday() { if (F.date !== today()) { F.date = today(); F.count = 0; F.mins = 0; } }
+  let actx = null, wakeLock = null;
+  function unlockAudio() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch { /* ignore */ } }
+  function chime() {
+    try {
+      unlockAudio();
+      [0, 0.28, 0.56].forEach((t, i) => {
+        const o = actx.createOscillator(), g = actx.createGain();
+        o.frequency.value = [660, 880, 1046][i];
+        g.gain.setValueAtTime(0.0001, actx.currentTime + t);
+        g.gain.exponentialRampToValueAtTime(0.3, actx.currentTime + t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + t + 0.25);
+        o.connect(g).connect(actx.destination); o.start(actx.currentTime + t); o.stop(actx.currentTime + t + 0.3);
+      });
+    } catch { /* ignore */ }
+    try { navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 500]); } catch { /* ignore */ }
+  }
+  async function keepAwake(on) {
+    if (NATIVE && NATIVE.keepScreenOn) { try { NATIVE.keepScreenOn(on); } catch { /* ignore */ } return; }
+    try {
+      if (on && 'wakeLock' in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request('screen');
+      if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+    } catch { wakeLock = null; }
+  }
+  function nativeFocus(on) {
+    if (!NATIVE || !NATIVE.scheduleFocus) return;
+    try {
+      if (on) NATIVE.scheduleFocus(F.endAt, F.mode === 'focus' ? '🎉 Sesi fokus selesai!' : '☕ Istirahat selesai', F.mode === 'focus' ? 'Saatnya istirahat sejenak. Buka Growza untuk menyimpan sesi ke jurnal.' : 'Siap lanjut fokus lagi? 💪');
+      else NATIVE.cancelFocus();
+    } catch { /* ignore */ }
+  }
+  function fStart() {
+    unlockAudio();
+    if (F.status === 'paused') F.endAt = Date.now() + F.remain;
+    else { F.total = fDur(); F.endAt = Date.now() + F.total; }
+    F.status = 'running';
+    saveF(); nativeFocus(true); keepAwake(true); renderFocus();
+  }
+  function fPause() { F.remain = Math.max(0, F.endAt - Date.now()); F.status = 'paused'; saveF(); nativeFocus(false); keepAwake(false); renderFocus(); }
+  function fReset() { F.status = 'idle'; F.remain = 0; saveF(); nativeFocus(false); keepAwake(false); document.title = 'Growza'; renderFocus(); }
+  function fSwitch(mode) { F.mode = mode; fReset(); }
+  function fSkip() {
+    if (F.status === 'idle') { fSwitch(F.mode === 'focus' ? 'break' : 'focus'); return; }
+    if (F.mode === 'break') { fSwitch('focus'); return; }
+    const elapsed = (F.total || fDur()) - fRemain();
+    if (elapsed < 60000) { fSwitch('break'); return; }
+    F.total = elapsed;
+    fComplete();
+  }
+  function fComplete() {
+    const wasFocus = F.mode === 'focus';
+    const mins = Math.round(F.total / 60000) || F.focusMin;
+    F.status = 'idle'; F.remain = 0;
+    nativeFocus(false); keepAwake(false); document.title = 'Growza';
+    chime();
+    if (wasFocus) {
+      fToday(); F.count++; F.mins += mins; F.mode = 'break'; saveF();
+      if (!NATIVE && document.hidden) notify('🎉 Sesi fokus selesai!', `${fmtMin(mins)} fokus. Saatnya istirahat ${F.breakMin} menit.`);
+      confetti(80);
+      toast(`🍅 ${fmtMin(mins)} fokus selesai! ${praise()}`, 4500);
+      logForm({ subjectId: F.subjectId, subId: F.subId, minutes: mins, notes: '' });
+    } else {
+      F.mode = 'focus'; saveF();
+      if (!NATIVE && document.hidden) notify('☕ Istirahat selesai', 'Siap lanjut fokus lagi? 💪');
+      toast('☕ Istirahat selesai. Siap lanjut fokus? 💪', 4500);
+    }
+    if (currentView === 'focus') renderFocus();
+  }
+  function focusTick() {
+    if (F.status !== 'running') return;
+    const r = fRemain();
+    if (r <= 0) { fComplete(); return; }
+    document.title = `${fmtClock(r)} · ${F.mode === 'focus' ? 'Fokus' : 'Istirahat'} — Growza`;
+    if (currentView !== 'focus') return;
+    const t = $('#fTime'); if (t) t.textContent = fmtClock(r);
+    const ring = $('#fRing'); if (ring) ring.style.strokeDashoffset = String(RING_C * (1 - r / (F.total || fDur())));
+  }
+  const RING_C = 2 * Math.PI * 108;
+  function renderFocus() {
+    const el = $('#view-focus');
+    if (!el || currentView !== 'focus') return;
+    fToday();
+    const r = fRemain();
+    const total = F.status === 'idle' ? fDur() : F.total || fDur();
+    const isFocus = F.mode === 'focus';
+    const subOpts = () => {
+      const s = subjectById(F.subjectId);
+      return '<option value="">— (tidak spesifik) —</option>' + (s ? s.subs.map((x) => `<option value="${x.id}" ${x.id === F.subId ? 'selected' : ''}>${x.progress >= 100 ? '✓ ' : ''}${esc(x.name)} (${x.progress}%)</option>`).join('') : '');
+    };
+    const label = F.status === 'running' ? (isFocus ? 'Sedang fokus… 🔥' : 'Istirahat dulu ☕') : F.status === 'paused' ? 'Dijeda' : isFocus ? 'Siap fokus' : 'Waktunya istirahat';
+    const presets = [[25, 5], [50, 10], [90, 15]];
+    const [q, by] = quote();
+    el.innerHTML = `
+      <div class="page-head"><div><h1>⏱️ Mode Fokus</h1><p>Teknik Pomodoro: fokus penuh, lalu istirahat sejenak. Durasi otomatis masuk jurnal.</p></div></div>
+      <div class="focus-wrap">
+        <div class="card focus-main">
+          <div class="tabs"><button class="${isFocus ? 'active' : ''}" data-act="focus-mode" data-k="focus">🎯 Fokus ${F.focusMin}m</button><button class="${!isFocus ? 'active' : ''}" data-act="focus-mode" data-k="break">☕ Istirahat ${F.breakMin}m</button></div>
+          <div class="timer ${isFocus ? '' : 'break'}">
+            <svg viewBox="0 0 240 240" aria-hidden="true">
+              <defs><linearGradient id="tGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d5dfc"/><stop offset="1" stop-color="#22c3a6"/></linearGradient></defs>
+              <circle class="t-track" cx="120" cy="120" r="108"/>
+              <circle class="t-prog" id="fRing" cx="120" cy="120" r="108" stroke-dasharray="${RING_C}" style="stroke-dashoffset:${RING_C * (1 - r / total)}"/>
+            </svg>
+            <div class="t-center"><div class="t-time" id="fTime">${fmtClock(r)}</div><div class="t-label">${label}</div></div>
+          </div>
+          <div class="focus-btns">
+            <button class="round-btn" data-act="focus-reset" title="Ulang" aria-label="Ulang">↺</button>
+            ${F.status === 'running' ? '<button class="btn big" data-act="focus-pause">⏸ Jeda</button>' : `<button class="btn primary big" data-act="focus-start">▶ ${F.status === 'paused' ? 'Lanjut' : 'Mulai'}</button>`}
+            <button class="round-btn" data-act="focus-skip" title="${isFocus ? 'Selesai sekarang' : 'Lewati istirahat'}" aria-label="Lewati">⏭</button>
+          </div>
+          <div class="presets">${presets.map(([f, b]) => `<button class="filter ${F.focusMin === f && F.breakMin === b ? 'active' : ''}" data-act="focus-preset" data-f="${f}" data-b="${b}">${f}/${b}</button>`).join('')}<button class="filter ${presets.some(([f, b]) => F.focusMin === f && F.breakMin === b) ? '' : 'active'}" data-act="focus-custom">⚙️ Atur</button></div>
+        </div>
+        <div class="grid">
+          <div class="card">
+            <h3>📚 Apa yang kamu pelajari?</h3>
+            <div class="field"><label for="fSubj">Materi pokok</label><select class="input" id="fSubj"><option value="">— Belajar umum —</option>${S.subjects.map((s) => `<option value="${s.id}" ${s.id === F.subjectId ? 'selected' : ''}>${esc(s.emoji)} ${esc(s.name)}</option>`).join('')}</select></div>
+            <div class="field"><label for="fSub">Sub materi</label><select class="input" id="fSub">${subOpts()}</select></div>
+            <div class="muted small">Saat sesi fokus selesai, form jurnal terbuka dengan durasi & materi sudah terisi.</div>
+          </div>
+          <div class="card">
+            <h3>🍅 Hari Ini</h3>
+            <div class="tomatoes">${'🍅'.repeat(Math.min(F.count, 12)) || '<span class="muted small">Belum ada sesi fokus. Ayo mulai yang pertama!</span>'}</div>
+            <div class="focus-stat"><span>Sesi fokus selesai</span><strong>${F.count}</strong></div>
+            <div class="focus-stat"><span>Waktu fokus (timer)</span><strong>${fmtMin(F.mins)}</strong></div>
+            <div class="focus-stat"><span>Total belajar tercatat</span><strong>${fmtMin(minutesOn(today()))} / ${fmtMin(S.targets.dailyMinutes)}</strong></div>
+            <div class="tip" style="margin-top:12px">“${esc(q)}” <span class="muted">— ${esc(by)}</span></div>
+          </div>
+        </div>
+      </div>`;
+    const subj = $('#fSubj'), sub = $('#fSub');
+    subj.addEventListener('change', () => { F.subjectId = subj.value; F.subId = ''; saveF(); sub.innerHTML = subOpts(); });
+    sub.addEventListener('change', () => { F.subId = sub.value; saveF(); });
+  }
+  function focusCustom() {
+    openModal({
+      title: '⚙️ Atur Durasi',
+      submitLabel: 'Simpan',
+      body: `<div class="row">
+        <div class="field"><label for="cF">Fokus (menit)</label><input class="input" type="number" inputmode="numeric" id="cF" name="f" min="1" max="240" value="${F.focusMin}" /></div>
+        <div class="field"><label for="cB">Istirahat (menit)</label><input class="input" type="number" inputmode="numeric" id="cB" name="b" min="1" max="60" value="${F.breakMin}" /></div></div>`,
+      onSubmit: (fd) => {
+        F.focusMin = clamp(parseInt(fd.get('f'), 10) || 25, 1, 240);
+        F.breakMin = clamp(parseInt(fd.get('b'), 10) || 5, 1, 60);
+        if (F.status !== 'running') fReset(); else saveF();
+        renderFocus();
+      },
+    });
+  }
+
+  // ================= Statistics =================
+  let journalTab = 'log';
+  let statsMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  function statsHTML() {
+    const y = statsMonth.getFullYear(), m = statsMonth.getMonth();
+    const mk = monthKey(statsMonth);
+    const nDays = new Date(y, m + 1, 0).getDate();
+    const days = Array.from({ length: nDays }, (_, i) => `${mk}-${pad(i + 1)}`);
+    const mins = days.map(minutesOn);
+    const logs = S.logs.filter((l) => l.date.startsWith(mk));
+    const total = mins.reduce((a, b) => a + b, 0);
+    const active = mins.filter(Boolean).length;
+    const doneSubs = allSubs().filter((x) => x.doneAt && x.doneAt.startsWith(mk)).length;
+    const goal = S.targets.dailyMinutes || 0;
+    const hitDays = goal ? mins.filter((v) => v >= goal).length : 0;
+    const max = Math.max(goal * 1.2, ...mins, 30);
+    const t = today();
+    const bars = days.map((d, i) => {
+      const v = mins[i];
+      const lbl = (i + 1) % 5 === 0 || i === 0 || d === t ? i + 1 : '';
+      return `<div class="mcol ${d === t ? 'today' : ''}" title="${fmtDate(d)}: ${fmtMin(v)}"><div class="mb ${!v ? 'zero' : goal && v >= goal ? 'hit' : ''}" style="height:${v ? Math.max(3, (v / max) * 130) : 2}px"></div><span class="ml">${lbl}</span></div>`;
+    }).join('');
+    const goalLine = goal ? `<div class="target-line" style="bottom:${16 + (goal / max) * 130}px"><span>target ${fmtMin(goal)}</span></div>` : '';
+    // per subject
+    const per = {};
+    logs.forEach((l) => { const k = subjectById(l.subjectId) ? l.subjectId : ''; per[k] = (per[k] || 0) + (+l.minutes || 0); });
+    const perList = Object.entries(per).sort((a, b) => b[1] - a[1]);
+    const perHTML = perList.length ? perList.map(([sid, v]) => {
+      const s = subjectById(sid);
+      return `<div class="hbar" style="--c:${s ? s.color : 'var(--muted)'}"><span class="hb-name">${s ? `${esc(s.emoji)} ${esc(s.name)}` : '📖 Belajar umum'}</span><span class="hb-val">${fmtMin(v)} · ${Math.round((v / total) * 100)}%</span>${barHTML((v / perList[0][1]) * 100, 'thin')}</div>`;
+    }).join('') : '<div class="muted small">Belum ada catatan di bulan ini.</div>';
+    // weekday pattern
+    const wd = [0, 0, 0, 0, 0, 0, 0];
+    days.forEach((d, i) => { wd[(parseD(d).getDay() + 6) % 7] += mins[i]; });
+    const bestWd = wd.some(Boolean) ? DOW_MON[wd.indexOf(Math.max(...wd))] : '—';
+    const bestDay = Math.max(...mins) ? days[mins.indexOf(Math.max(...mins))] : '';
+    // 6 month trend
+    const months = Array.from({ length: 6 }, (_, i) => new Date(y, m - 5 + i, 1));
+    const mTotals = months.map((d) => { const k = monthKey(d); return S.logs.filter((l) => l.date.startsWith(k)).reduce((a, l) => a + (+l.minutes || 0), 0); });
+    const mMax = Math.max(...mTotals, 60);
+    const prev = mTotals[4];
+    const delta = prev ? Math.round(((total - prev) / prev) * 100) : null;
+    return `
+      <div class="card" style="margin-bottom:18px">
+        <div class="card-head">
+          <h3>📊 Statistik ${MONTHS[m]} ${y}</h3>
+          <div class="month-nav"><button class="icon-btn" data-act="stats-prev" aria-label="Bulan sebelumnya">◀</button><button class="icon-btn" data-act="stats-next" aria-label="Bulan berikutnya">▶</button></div>
+        </div>
+        <div class="grid grid-4" style="margin-bottom:16px">
+          <div class="stat"><div class="stat-ico t-purple">⏱️</div><div><div class="val">${fmtMin(total)}</div><div class="lbl">Total belajar${delta !== null ? ` · <span style="color:${delta >= 0 ? 'var(--ok)' : 'var(--danger)'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}%</span>` : ''}</div></div></div>
+          <div class="stat"><div class="stat-ico t-green">📅</div><div><div class="val">${active}/${nDays}</div><div class="lbl">Hari aktif</div></div></div>
+          <div class="stat"><div class="stat-ico t-orange">🎯</div><div><div class="val">${hitDays} hari</div><div class="lbl">Target harian tercapai</div></div></div>
+          <div class="stat"><div class="stat-ico t-pink">✅</div><div><div class="val">${doneSubs}</div><div class="lbl">Sub materi tuntas</div></div></div>
+        </div>
+        <div class="muted small">Menit belajar per hari</div>
+        <div class="mbars">${goalLine}${bars}</div>
+      </div>
+      <div class="grid grid-2">
+        <div class="card"><h3>📚 Waktu per Materi</h3><div class="list">${perHTML}</div></div>
+        <div class="card">
+          <h3>📈 Tren 6 Bulan</h3>
+          <div class="trend">${months.map((d, i) => `<div class="tcol ${i === 5 ? 'cur' : ''}"><span class="tv">${mTotals[i] ? fmtMin(mTotals[i]) : ''}</span><div class="tb" style="height:${Math.max(3, (mTotals[i] / mMax) * 80)}%"></div><span class="tl">${MON[d.getMonth()]}</span></div>`).join('')}</div>
+          <div class="focus-stat" style="margin-top:12px"><span>Rata-rata per hari aktif</span><strong>${active ? fmtMin(total / active) : '—'}</strong></div>
+          <div class="focus-stat"><span>Hari paling produktif</span><strong>${bestWd}</strong></div>
+          <div class="focus-stat"><span>Rekor harian bulan ini</span><strong>${bestDay ? `${fmtMin(Math.max(...mins))} (${fmtShort(bestDay)})` : '—'}</strong></div>
+          <div class="focus-stat"><span>Jumlah sesi</span><strong>${logs.length}</strong></div>
+        </div>
+      </div>`;
+  }
+
+  // ================= Quick log (dashboard) =================
+  function quickLogHTML() {
+    if (!S.subjects.length) return '';
+    const last = {};
+    S.logs.forEach((l) => { if (l.subjectId && (!last[l.subjectId] || l.date > last[l.subjectId].date)) last[l.subjectId] = l; });
+    const order = [...S.subjects].filter((s) => subjProgress(s) < 100 || !s.subs.length)
+      .sort((a, b) => ((last[b.id] && last[b.id].date) || '').localeCompare((last[a.id] && last[a.id].date) || '')).slice(0, 6);
+    return `<div style="margin-bottom:18px">
+      <div style="font-weight:700;margin:0 2px 8px">⚡ Catat cepat</div>
+      <div class="quick">
+        <button class="quick-btn" data-act="goto" data-view="focus" style="--c:var(--accent)"><span class="qi">⏱️</span><span>Mulai fokus<small>${F.focusMin} menit Pomodoro</small></span></button>
+        ${order.map((s) => {
+          const l = last[s.id];
+          const sub = l && s.subs.find((x) => x.id === l.subId && x.progress < 100);
+          return `<button class="quick-btn" data-act="new-log" data-sid="${s.id}" ${sub ? `data-subid="${sub.id}"` : ''} style="--c:${s.color}"><span class="qi">${esc(s.emoji)}</span><span>${esc(s.name)}<small>${sub ? esc(sub.name) : `${subjProgress(s)}% selesai`}</small></span></button>`;
+        }).join('')}
+      </div></div>`;
+  }
+
   // ================= Boot =================
   applyTheme();
   S.seenBadges = S.seenBadges || [];
   if (!S.seenBadges.length) S.seenBadges = BADGES.filter((b) => b.test()).map((b) => b.id);
-  const fromHash = Object.keys(HASH).find((k) => HASH[k] === location.hash.slice(1));
-  if (fromHash) go(fromHash); else render();
+  prevMap = snapshotMap();
+  function handleHash() {
+    const h = location.hash.slice(1);
+    if (h === 'catat') { try { history.replaceState(null, '', '#' + HASH[currentView]); } catch { /* ignore */ } logForm(); return true; }
+    const v = Object.keys(HASH).find((k) => HASH[k] === h);
+    if (v && v !== currentView) { go(v); return true; }
+    return false;
+  }
+  if (location.hash === '#catat') { render(); handleHash(); } else if (!handleHash()) render();
+  window.addEventListener('hashchange', handleHash);
+  window.growzaOpen = (h) => { location.hash = h; handleHash(); };
+  setInterval(focusTick, 1000);
+  focusTick();
+  if (F.status === 'running') keepAwake(true);
+  window.addEventListener('online', () => scheduleSync(500));
+  if (syncOn()) setTimeout(() => syncNow(false), 1200);
+  setInterval(() => { if (!document.hidden) scheduleSync(100); }, 5 * 60000);
   setInterval(reminderTick, 30000);
   setTimeout(reminderTick, 1500);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { reminderTick(); if (currentView === 'dashboard') renderDashboard(); } });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      reminderTick(); focusTick(); scheduleSync(300);
+      if (currentView === 'dashboard') renderDashboard();
+      if (F.status === 'running') { wakeLock = null; keepAwake(true); }
+    }
+  });
   syncNative();
   if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => { /* offline mode unavailable */ });

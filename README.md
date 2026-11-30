@@ -9,6 +9,10 @@ Aplikasi web untuk memantau perkembangan proses belajar: materi pokok, sub mater
 - **Kalender & Target** — kalender bulanan (sesi belajar, target sub materi, tenggat materi), checklist target **mingguan** & **bulanan**, target menit per hari/minggu dan jumlah sub materi tuntas per bulan.
 - **Pengingat** — banner + notifikasi browser bila belum belajar setelah jam yang ditentukan, notifikasi tenggat, dan ekspor **.ics** ke Google/Apple Calendar agar tetap diingatkan walau aplikasi ditutup.
 - **Motivasi** — kutipan harian, pesan sesuai kondisi, streak 🔥, level & XP (Benih → Legenda Hutan), 12 lencana prestasi, confetti saat target tercapai, tips belajar.
+- **Mode Fokus (Pomodoro)** — timer 25/5, 50/10, 90/15 atau durasi sendiri; saat selesai ada suara + getar + notifikasi, dan form jurnal terbuka dengan durasi & materi sudah terisi.
+- **Statistik bulanan** — menit belajar per hari (dengan garis target), waktu per materi, tren 6 bulan, hari paling produktif, rekor harian.
+- **Sinkron HP ↔ laptop** — data menyatu otomatis antar perangkat lewat *secret gist* di akun GitHub (cukup token dengan izin `gist`, atur di Pengaturan → Sinkron).
+- **Nyaman di HP/tablet** — form muncul dari bawah layar, tombol *Catat cepat* di Dashboard, tombol ±10% untuk update progres, dan shortcut di ikon aplikasi Android (tekan lama: *Catat belajar* / *Mulai fokus*).
 - Tema terang/gelap, tampilan mobile, bisa dipasang sebagai aplikasi (PWA, bisa offline), ekspor/impor cadangan JSON.
 
 ## 📱 Install di HP / Tablet Android (APK)

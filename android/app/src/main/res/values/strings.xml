@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sc_log_short">Catat belajar</string>
+    <string name="sc_log_long">Catat sesi belajar</string>
+    <string name="sc_focus_short">Mulai fokus</string>
+    <string name="sc_focus_long">Mulai timer fokus</string>
+</resources>

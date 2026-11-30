@@ -86,9 +86,24 @@ public class MainActivity extends Activity {
         });
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
-        else web.loadUrl(START_URL);
+        else web.loadUrl(START_URL + hashFor(getIntent()));
 
         ReminderScheduler.schedule(this);
+    }
+
+    /** growza://catat or growza://fokus (from launcher shortcuts) to a page hash. */
+    private static String hashFor(Intent i) {
+        Uri u = i == null ? null : i.getData();
+        if (u == null || !"growza".equals(u.getScheme()) || u.getHost() == null) return "";
+        String h = u.getHost();
+        return h.matches("[a-z]+") ? "#" + h : "";
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String h = hashFor(intent);
+        if (!h.isEmpty()) web.evaluateJavascript("window.growzaOpen && window.growzaOpen('" + h.substring(1) + "')", null);
     }
 
     void requestNotificationPermission() {

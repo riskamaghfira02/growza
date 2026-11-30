@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="catat" android:enabled="true" android:icon="@drawable/ic_sc_log"
+        android:shortcutShortLabel="@string/sc_log_short" android:shortcutLongLabel="@string/sc_log_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.growza.app"
+            android:targetClass="com.growza.app.MainActivity" android:data="growza://catat" />
+    </shortcut>
+    <shortcut android:shortcutId="fokus" android:enabled="true" android:icon="@drawable/ic_sc_focus"
+        android:shortcutShortLabel="@string/sc_focus_short" android:shortcutLongLabel="@string/sc_focus_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.growza.app"
+            android:targetClass="com.growza.app.MainActivity" android:data="growza://fokus" />
+    </shortcut>
+</shortcuts>
