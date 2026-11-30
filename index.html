@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Growza — Pantau Perjalanan Belajarmu</title>
+  <meta name="description" content="Growza: aplikasi pemantau progres belajar — materi pokok, sub materi, target mingguan & bulanan, kalender, jurnal, dan pengingat." />
+  <meta name="theme-color" content="#6d5dfc" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="assets/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Sidebar / bottom nav -->
+    <nav class="nav" aria-label="Navigasi utama">
+      <div class="brand">
+        <img src="assets/icon.svg" alt="" width="36" height="36" />
+        <div>
+          <strong>Growza</strong>
+          <small>grow a little every day</small>
+        </div>
+      </div>
+      <button class="nav-item active" data-view="dashboard"><span class="ico">🏠</span><span>Dashboard</span></button>
+      <button class="nav-item" data-view="subjects"><span class="ico">📚</span><span>Materi</span></button>
+      <button class="nav-item" data-view="calendar"><span class="ico">🗓️</span><span>Kalender</span></button>
+      <button class="nav-item" data-view="journal"><span class="ico">📝</span><span>Jurnal</span></button>
+      <button class="nav-item" data-view="settings"><span class="ico">⚙️</span><span>Pengaturan</span></button>
+      <div class="nav-level" id="navLevel"></div>
+    </nav>
+
+    <main class="main">
+      <div id="reminderBanner" class="banner" hidden></div>
+      <section id="view-dashboard" class="view active"></section>
+      <section id="view-subjects" class="view"></section>
+      <section id="view-calendar" class="view"></section>
+      <section id="view-journal" class="view"></section>
+      <section id="view-settings" class="view"></section>
+    </main>
+  </div>
+
+  <button class="fab" id="fabLog" title="Catat sesi belajar" aria-label="Catat sesi belajar">＋</button>
+
+  <dialog id="modal" class="modal">
+    <form method="dialog" id="modalForm" class="modal-card" novalidate>
+      <header class="modal-head">
+        <h3 id="modalTitle">Judul</h3>
+        <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+      </header>
+      <div id="modalBody" class="modal-body"></div>
+      <footer class="modal-foot" id="modalFoot"></footer>
+    </form>
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+
+  <script src="app.js"></script>
+</body>
+</html>
