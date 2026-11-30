@@ -1,5 +1,5 @@
 // Growza service worker: offline cache + notification click handling
-const CACHE = 'growza-v1';
+const CACHE = 'growza-v2';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './assets/icon.svg'];
 
 self.addEventListener('install', (e) => {
