@@ -45,6 +45,9 @@
   const linkChips = (links) => (links || []).length
     ? `<div class="links">${links.map((l) => `<a class="link-chip" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}">🔗 ${esc(l.title)}</a>`).join('')}</div>` : '';
 
+  // Bridge provided by the Android app (null in a normal browser)
+  const NATIVE = window.GrowzaAndroid || null;
+
   // ================= State =================
   const KEY = 'growza:v1';
   const defaults = () => ({
@@ -70,6 +73,19 @@
   }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('⚠️ Gagal menyimpan data di browser ini'); }
+    syncNative();
+  }
+  function syncNative() {
+    if (!NATIVE || !S) return;
+    try {
+      const R = S.reminder;
+      NATIVE.syncState(JSON.stringify({
+        enabled: R.enabled, time: R.time, days: R.days, name: S.profile.name,
+        lastLog: S.logs.reduce((m, l) => (l.date > m ? l.date : m), ''),
+        streak: streak(),
+        due: deadlineItems().filter((i) => i.days <= 30).map((i) => ({ date: i.date, title: i.title })),
+      }));
+    } catch { /* ignore */ }
   }
   S = load();
 
@@ -686,7 +702,7 @@
   function renderSettings() {
     const el = $('#view-settings');
     const R = S.reminder;
-    const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+    const perm = NATIVE ? (NATIVE.notificationsAllowed() ? 'granted' : 'default') : 'Notification' in window ? Notification.permission : 'unsupported';
     const permTxt = { granted: '✅ Diizinkan', denied: '⛔ Diblokir (ubah di pengaturan browser)', default: '❔ Belum diizinkan', unsupported: '⚠️ Browser tidak mendukung' }[perm];
     el.innerHTML = `
       <div class="page-head"><div><h1>⚙️ Pengaturan</h1><p>Atur profil, target, pengingat, dan data.</p></div></div>
@@ -713,9 +729,9 @@
             <label class="switch"><input type="checkbox" name="enabled" ${R.enabled ? 'checked' : ''}/><span></span></label></div>
           <div class="field" style="margin-top:12px"><label for="rTime">Jam pengingat</label><input class="input" type="time" id="rTime" name="time" value="${esc(R.time)}" style="max-width:160px" /></div>
           <div class="field"><label>Hari</label><div class="days">${DOW_MON.map((d, i) => { const v = (i + 1) % 7; return `<label><input type="checkbox" name="days" value="${v}" ${R.days.includes(v) ? 'checked' : ''}/><span>${d}</span></label>`; }).join('')}</div></div>
-          <div class="settings-row"><div class="s-txt"><strong>Notifikasi browser</strong><span>${permTxt}</span></div>
+          <div class="settings-row"><div class="s-txt"><strong>Notifikasi${NATIVE ? '' : ' browser'}</strong><span>${permTxt}</span></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="notif-perm">Izinkan</button><button type="button" class="btn sm" data-act="notif-test">Tes</button></div></div>
-          <div class="tip" style="margin:10px 0 14px">📅 <strong>Pengingat paling andal:</strong> notifikasi browser hanya muncul saat Growza terbuka (atau terpasang sebagai aplikasi). Agar tetap diingatkan walau aplikasi ditutup, ekspor pengingat harian + semua target ke Google Calendar / Apple Calendar.
+          <div class="tip" style="margin:10px 0 14px">${NATIVE ? '📱 Pengingat & tenggat dikirim sebagai notifikasi HP walau Growza sedang ditutup. Kamu juga bisa menambahkannya ke Google Calendar.' : '📅 <strong>Pengingat paling andal:</strong> notifikasi browser hanya muncul saat Growza terbuka (atau terpasang sebagai aplikasi). Agar tetap diingatkan walau aplikasi ditutup, ekspor pengingat harian + semua target ke Google Calendar / Apple Calendar.'}
             <div style="margin-top:10px"><button type="button" class="btn sm" data-act="ics">📅 Tambahkan ke kalender</button></div></div>
           <button class="btn primary" type="submit">Simpan pengingat</button>
         </form>
@@ -1015,13 +1031,19 @@
         <div style="display:flex;gap:8px"><button class="btn primary sm" data-act="new-log">✍️ Catat sekarang</button><button class="btn sm" data-act="dismiss-banner">Nanti</button></div>`;
     }
   }
+  window.growzaNativePermission = () => {
+    toast(NATIVE.notificationsAllowed() ? '🔔 Notifikasi diaktifkan!' : '⛔ Izin notifikasi ditolak');
+    if (currentView === 'settings') renderSettings();
+  };
   async function askPermission() {
+    if (NATIVE) { if (NATIVE.notificationsAllowed()) toast('🔔 Notifikasi sudah aktif'); else NATIVE.requestNotificationPermission(); return; }
     if (!('Notification' in window)) { toast('⚠️ Browser ini tidak mendukung notifikasi'); return; }
     const p = await Notification.requestPermission();
     toast(p === 'granted' ? '🔔 Notifikasi diaktifkan!' : '⛔ Izin notifikasi ditolak');
     if (currentView === 'settings') renderSettings();
   }
   async function notify(title, body) {
+    if (NATIVE) { if (NATIVE.notificationsAllowed()) NATIVE.notify(title, body); else toast(`${title}: ${body}`, 5000); return; }
     if (!('Notification' in window) || Notification.permission !== 'granted') { toast(`${title}: ${body}`, 5000); return; }
     try {
       const reg = 'serviceWorker' in navigator && (await navigator.serviceWorker.getRegistration());
@@ -1032,6 +1054,7 @@
   function reminderTick() {
     renderBanner();
     const t = today();
+    if (NATIVE) return; // the Android app schedules its own notifications
     if (reminderDue() && S.reminder.lastNotified !== t) {
       S.reminder.lastNotified = t; save();
       const st = streak();
@@ -1099,6 +1122,7 @@
 
   // ================= Data import/export =================
   function download(name, text, type) {
+    if (NATIVE) { const where = NATIVE.saveFile(name, text, type); toast(where ? `✅ Tersimpan: ${where}` : '⚠️ Gagal menyimpan file', 4500); return; }
     const blob = new Blob([text], { type });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name;
@@ -1115,7 +1139,7 @@
       const ta = $('#exportText');
       try { await navigator.clipboard.writeText(text); toast('📋 Tersalin!'); } catch { ta.focus(); ta.select(); toast('Teks sudah dipilih — tekan Ctrl/Cmd+C'); }
     });
-    $('#exDl').addEventListener('click', () => { download(name, text, type); toast('⬇️ Mengunduh…'); });
+    $('#exDl').addEventListener('click', () => { download(name, text, type); if (!NATIVE) toast('⬇️ Mengunduh…'); });
   }
   function exportData() {
     exportBox({
@@ -1187,7 +1211,8 @@
   setInterval(reminderTick, 30000);
   setTimeout(reminderTick, 1500);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { reminderTick(); if (currentView === 'dashboard') renderDashboard(); } });
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  syncNative();
+  if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => { /* offline mode unavailable */ });
   }
 })();
